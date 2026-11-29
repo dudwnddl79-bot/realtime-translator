@@ -1,0 +1,22 @@
+{
+  "name": "astera-chronicle",
+  "version": "0.1.0",
+  "private": true,
+  "description": "브라우저 쿼터뷰 액션 MMORPG 프로토타입 (클릭형 MMORPG + 화려한 스킬 연출 + 타격감/사운드)",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "lil-gui": "^0.20.0",
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.170.0",
+    "typescript": "^5.7.2",
+    "vite": "^6.4.6"
+  }
+}
