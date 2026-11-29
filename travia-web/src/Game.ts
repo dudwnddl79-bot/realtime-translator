@@ -3,7 +3,10 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { FEEL } from './config/feel';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { FEEL, qualityParams } from './config/feel';
+import { GLOBAL } from './gfx/materials';
+import { setMaxAnisotropy } from './gfx/textures';
 import { CLASSES } from './config/classes';
 import { ITEMS, makeItem, rollRarity, sellPrice } from './config/items';
 import { SKILLS } from './config/skills';
@@ -35,8 +38,16 @@ export class Game {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly cam = new CameraRig();
-  private composer: EffectComposer;
-  private bloom: UnrealBloomPass;
+  private composer!: EffectComposer;
+  private bloom!: UnrealBloomPass;
+  private grade!: ShaderPass;
+  /** 그림자를 드리우는 해 (플레이어를 따라다니며 그림자 범위를 유지) */
+  private sun = new THREE.DirectionalLight(0xfff0d8, 2);
+  private musicCand: TrackId | null = null;
+  private musicCandT = 0;
+  fps = 60;
+  private bufSize = new THREE.Vector2();
+  private tmpV = new THREE.Vector3();
   readonly fx: Effects;
   readonly audio = new AudioEngine();
   readonly dmg: DamageText;
@@ -86,17 +97,27 @@ export class Game {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    setMaxAnisotropy(Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));
     this.fx = new Effects(this.scene);
     this.projectiles = new Projectiles(this.scene, this.fx);
     this.dmg = new DamageText(document.getElementById('dmg')!);
     this.hud = new Hud(this);
     this.scene.add(this.playerLight);
 
-    this.composer = new EffectComposer(this.renderer);
-    this.composer.addPass(new RenderPass(this.scene, this.cam.camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), FEEL.bloom.strength, FEEL.bloom.radius, FEEL.bloom.threshold);
-    this.composer.addPass(this.bloom);
-    this.composer.addPass(new OutputPass());
+    // 해: 그림자 카메라는 플레이어 주변 ±24 유닛만 덮어 해상도를 아낀다
+    const sc = this.sun.shadow.camera;
+    sc.left = -24;
+    sc.right = 24;
+    sc.top = 24;
+    sc.bottom = -24;
+    sc.near = 1;
+    sc.far = 90;
+    this.sun.shadow.bias = -0.0006;
+    this.sun.shadow.normalBias = 0.03;
+    this.scene.add(this.sun, this.sun.target);
+    this.buildComposer();
 
     const ringGeo = new THREE.RingGeometry(0.85, 1, 40).rotateX(-Math.PI / 2);
     this.hoverRing = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false }));
@@ -113,6 +134,70 @@ export class Game {
     return this.zone.grid;
   }
 
+  /**
+   * 후처리 파이프라인: 장면(MSAA 렌더 타깃) → 블룸 → 톤매핑/sRGB → 색보정·비네트.
+   * 이전 버전은 후처리 타깃에 MSAA가 없어 계단 현상이 있었다.
+   */
+  private buildComposer(): void {
+    const qp = qualityParams(FEEL.gfx.quality);
+    this.composer?.dispose();
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const pr = Math.min(window.devicePixelRatio, qp.pixelRatio);
+    this.renderer.setPixelRatio(pr);
+    const rt = new THREE.WebGLRenderTarget(w * pr, h * pr, { type: THREE.HalfFloatType, samples: qp.msaa });
+    this.composer = new EffectComposer(this.renderer, rt);
+    this.composer.setPixelRatio(pr);
+    this.composer.addPass(new RenderPass(this.scene, this.cam.camera));
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(w / 2, h / 2), FEEL.bloom.strength, FEEL.bloom.radius, FEEL.bloom.threshold);
+    this.bloom.enabled = FEEL.bloom.enabled && qp.bloom;
+    this.composer.addPass(this.bloom);
+    this.composer.addPass(new OutputPass());
+    this.grade = new ShaderPass({
+      uniforms: { tDiffuse: { value: null }, uVig: { value: 0.32 }, uSat: { value: 1.12 }, uCon: { value: 1.06 }, uWarm: { value: 0.02 } },
+      vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D tDiffuse; uniform float uVig, uSat, uCon, uWarm; varying vec2 vUv;
+        void main(){
+          vec3 c = texture2D(tDiffuse, vUv).rgb;
+          float l = dot(c, vec3(0.299, 0.587, 0.114));
+          c = mix(vec3(l), c, uSat);
+          c = (c - 0.5) * uCon + 0.5;
+          c += vec3(uWarm, uWarm * 0.4, -uWarm);
+          vec2 d = vUv - 0.5;
+          c *= 1.0 - uVig * smoothstep(0.35, 0.85, length(d * vec2(1.2, 1.0)));
+          gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+        }`,
+    });
+    this.composer.addPass(this.grade);
+    this.composer.setSize(w, h);
+    // 그림자 품질
+    const shadowOn = qp.shadow > 0;
+    this.renderer.shadowMap.enabled = shadowOn;
+    this.sun.castShadow = shadowOn;
+    if (shadowOn && this.sun.shadow.mapSize.x !== qp.shadow) {
+      this.sun.shadow.mapSize.set(qp.shadow, qp.shadow);
+      this.sun.shadow.map?.dispose();
+      this.sun.shadow.map = null;
+    }
+  }
+
+  /** 그래픽 품질 변경: 후처리/그림자 재구성 + 풀 밀도 반영을 위해 월드 메시만 다시 만든다 */
+  applyQuality(): void {
+    this.buildComposer();
+    this.scene.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+      if (!m) return;
+      for (const mm of Array.isArray(m) ? m : [m]) mm.needsUpdate = true;
+    });
+    if (this.world && this.zone) {
+      this.scene.remove(this.world.group);
+      this.world.dispose();
+      this.world = buildWorld(this.zone, this.fx, qualityParams(FEEL.gfx.quality).grass, () => this.cam.focus);
+      this.scene.add(this.world.group);
+    }
+  }
+
   // =========================================================
   // 시작
   // =========================================================
@@ -124,7 +209,7 @@ export class Game {
     await this.audio.init();
     this.hud.setLoading('월드 생성 중...');
     await new Promise((r) => setTimeout(r, 30));
-    const data: PlayerData = choice.cont && saved ? saved : newPlayerData(choice.cls);
+    const data: PlayerData = choice.cont && saved ? saved : newPlayerData(choice.cls, choice.name);
     this.player = new Player(data, this);
     this.scene.add(this.player.rig.root);
     this.loadZone('field', null);
@@ -171,18 +256,21 @@ export class Game {
 
     const z = this.getZone(id);
     this.zone = z;
-    this.world = buildWorld(z, this.fx);
+    this.world = buildWorld(z, this.fx, qualityParams(FEEL.gfx.quality).grass, () => this.cam.focus);
     this.scene.add(this.world.group);
 
-    // 조명
-    const hemi = new THREE.HemisphereLight(z.dark ? 0x7a7aaa : 0xcfe4ff, z.dark ? 0x221a2a : 0x5a4a32, z.dark ? 0.85 : 1.15);
-    const sun = new THREE.DirectionalLight(z.dark ? 0x8a8ab8 : 0xfff0d8, z.dark ? 0.35 : 1.9);
-    sun.position.set(-20, 40, 12);
-    const amb = new THREE.AmbientLight(0xffffff, z.dark ? 0.12 : 0.25);
-    this.zoneLights.push(hemi, sun, amb);
-    this.scene.add(hemi, sun, amb);
-    this.scene.background = new THREE.Color(z.dark ? 0x0c0a10 : 0x1c2a18);
-    this.playerLight.intensity = z.dark ? 7 : 0;
+    // 조명: 하늘빛(반구광) + 해(그림자) + 약한 환경광. 해는 존이 바뀌어도 같은 객체를 재사용
+    const hemi = new THREE.HemisphereLight(z.dark ? 0x8a8ac0 : 0xcfe4ff, z.dark ? 0x2a2234 : 0x6a5a3a, z.dark ? 1.3 : 0.95);
+    const amb = new THREE.AmbientLight(0xffffff, z.dark ? 0.22 : 0.18);
+    this.zoneLights.push(hemi, amb);
+    this.scene.add(hemi, amb);
+    this.sun.color.setHex(z.dark ? 0x8a8ab8 : 0xffe8c8);
+    this.sun.intensity = z.dark ? 0.35 : 2.6;
+    // 안개: 화면 위쪽(먼 곳)이 살짝 흐려져 깊이감이 생긴다
+    this.scene.background = new THREE.Color(z.dark ? 0x07060a : 0x9fb4b8);
+    this.scene.fog = z.dark ? new THREE.Fog(0x07060a, 48, 80) : new THREE.Fog(0xa8bcc0, 42, 80);
+    this.playerLight.intensity = z.dark ? 12 : 0;
+    this.playerLight.distance = 13;
 
     // 엔티티
     for (const n of z.npcs) {
@@ -260,6 +348,8 @@ export class Game {
     }
     const dt = realDt * scale;
     this.time += dt;
+    GLOBAL.uTime.value += realDt;
+    if (realDt > 0) this.fps += (1 / realDt - this.fps) * 0.05;
     this.potionCd = Math.max(0, this.potionCd - dt);
     this.portalLock = Math.max(0, this.portalLock - realDt);
 
@@ -295,6 +385,12 @@ export class Game {
     this.cam.update(realDt, this.player.pos);
     this.fx.cameraQuat.copy(this.cam.camera.quaternion);
     this.playerLight.position.set(this.player.pos.x, 2.6, this.player.pos.z);
+    // 해를 카메라 초점에 붙여 그림자 범위 유지. 그림자 텍셀 단위로 맞춰 걸을 때 그림자 떨림 방지
+    const texel = 48 / Math.max(1, this.sun.shadow.mapSize.x);
+    const fx0 = Math.round(this.cam.focus.x / texel) * texel;
+    const fz0 = Math.round(this.cam.focus.z / texel) * texel;
+    this.sun.target.position.set(fx0, 0, fz0);
+    this.sun.position.set(fx0 - 18, 40, fz0 + 10);
     this.audio.setListener(this.player.pos);
     this.updateMusic(false);
     this.audio.update();
@@ -310,17 +406,25 @@ export class Game {
   }
 
   private render(): void {
-    this.fx.particles.setScale(this.cam.pxPerUnit(this.renderer.getDrawingBufferSize(new THREE.Vector2()).y));
-    if (FEEL.bloom.enabled) {
-      this.bloom.strength = FEEL.bloom.strength;
-      this.bloom.radius = FEEL.bloom.radius;
-      this.bloom.threshold = FEEL.bloom.threshold;
-      this.composer.render();
-    } else this.renderer.render(this.scene, this.cam.camera);
+    const buf = this.renderer.getDrawingBufferSize(this.bufSize);
+    this.fx.particles.setScale(this.cam.pxPerUnit(buf.y));
+    // 나무 투시 효과용: 플레이어의 화면 픽셀 위치와 카메라 깊이
+    if (this.player) {
+      const cam = this.cam.camera;
+      const c = this.player.center(this.tmpV);
+      GLOBAL.uPlayerDepth.value = -c.clone().applyMatrix4(cam.matrixWorldInverse).z;
+      c.project(cam);
+      GLOBAL.uPlayerPx.value.set((c.x * 0.5 + 0.5) * buf.x, (c.y * 0.5 + 0.5) * buf.y);
+      GLOBAL.uFadeR.value = (buf.y / 720) * 130 * (15 / FEEL.camera.viewHeight);
+    }
+    this.bloom.strength = FEEL.bloom.strength;
+    this.bloom.radius = FEEL.bloom.radius;
+    this.bloom.threshold = FEEL.bloom.threshold;
+    this.composer.render();
   }
 
   applyBloom(): void {
-    this.bloom.enabled = FEEL.bloom.enabled;
+    this.bloom.enabled = FEEL.bloom.enabled && qualityParams(FEEL.gfx.quality).bloom;
   }
 
   private resize(): void {
@@ -328,8 +432,33 @@ export class Game {
     const h = window.innerHeight;
     this.renderer.setSize(w, h, false);
     this.composer.setSize(w, h);
-    this.bloom.resolution.set(w / 2, h / 2);
     this.cam.resize(w, h);
+  }
+
+  /** 마우스 휠 줌 */
+  zoom(delta: number): void {
+    const c = FEEL.camera;
+    c.viewHeight = Math.max(c.minView, Math.min(c.maxView, c.viewHeight + delta));
+    this.cam.resize(window.innerWidth, window.innerHeight);
+  }
+
+  /** Tab: 가장 가까운 살아있는 몬스터를 대상으로 지정 */
+  targetNearest(): void {
+    const pl = this.player;
+    let best: Monster | null = null;
+    let bd = 14;
+    for (const m of this.monsters) {
+      if (m.dead || m === pl.target) continue;
+      const d = dist2(m.pos, pl.pos);
+      if (d < bd) {
+        bd = d;
+        best = m;
+      }
+    }
+    if (best) {
+      pl.attack(best);
+      this.audio.ui('ui_click');
+    } else this.hud.warn('주변에 대상이 없습니다');
   }
 
   /** 몬스터끼리, 몬스터와 플레이어가 겹치지 않게 밀어냄 */
@@ -389,7 +518,16 @@ export class Game {
       const p = this.player.pos;
       track = p.x >= t.x0 - 1 && p.x <= t.x1 + 1 && p.z >= t.z0 - 1 && p.z <= t.z1 + 1 ? 'town' : 'field';
     }
-    if (force || m.current !== track) m.play(track);
+    // 마을 경계에서 왔다갔다 할 때 곡이 계속 바뀌지 않도록, 새 구역에 1.2초 머물러야 전환
+    if (force) m.play(track);
+    else if (m.current !== track) {
+      if (this.musicCand !== track) {
+        this.musicCand = track;
+        this.musicCandT = 0;
+      }
+      this.musicCandT += 1 / Math.max(10, this.fps);
+      if (this.musicCandT > 1.2 || track === 'boss') m.play(track);
+    } else this.musicCand = null;
     const fighting = this.player.combatT < 4 || this.monsters.some((x) => !x.dead && (x.state === 'chase' || x.state === 'attack' || x.state === 'cast'));
     m.setCombat(fighting && !this.player.dead);
   }
@@ -416,9 +554,18 @@ export class Game {
     });
     window.addEventListener('pointerup', () => (this.holding = false));
     c.addEventListener('contextmenu', (e) => e.preventDefault());
+    c.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        this.zoom(Math.sign(e.deltaY) * 1.2);
+      },
+      { passive: false },
+    );
     window.addEventListener('keydown', (e) => {
       if (!this.running) return;
-      if ((e.target as HTMLElement).tagName === 'INPUT') return;
+      const tag = (e.target as HTMLElement).tagName;
+      if (tag === 'INPUT' || tag === 'SELECT') return;
       const k = e.key;
       if (k >= '1' && k <= '8') {
         this.useHotbar(parseInt(k) - 1);
@@ -435,12 +582,16 @@ export class Game {
         e.preventDefault();
       } else if (k === 'Escape') {
         if (!this.hud.closeAll()) this.player.clearOrders();
+      } else if (k === 'Tab') {
+        e.preventDefault();
+        this.targetNearest();
       }
     });
   }
 
   private updatePick(): void {
     for (const m of this.monsters) m.hovered = false;
+    for (const n of this.npcs) n.hovered = false;
     this.hoverMonster = null;
     this.hoverNpc = null;
     this.hoverPoint = null;
@@ -455,7 +606,10 @@ export class Game {
       if (e instanceof Monster) {
         this.hoverMonster = e;
         e.hovered = true;
-      } else if (e instanceof Npc) this.hoverNpc = e;
+      } else if (e instanceof Npc) {
+        this.hoverNpc = e;
+        e.hovered = true;
+      }
     }
     const p = new THREE.Vector3();
     if (this.raycaster.ray.intersectPlane(this.groundPlane, p)) this.hoverPoint = p;

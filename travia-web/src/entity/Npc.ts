@@ -12,6 +12,7 @@ export class Npc extends Entity {
     super(buildModel(kind), 0.35);
     this.pos.set(x, 0, z);
     this.facing = this.targetFacing = Math.PI / 4;
+    this.hoverRim.setRGB(0.9, 0.75, 0.3);
   }
 
   update(dt: number, realDt: number, grid: Grid): void {

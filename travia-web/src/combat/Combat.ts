@@ -75,7 +75,10 @@ export class Combat {
     g.fx.hitFx(hitPos, dir, tier, crit ? 0xffe08a : o.color);
 
     // 사운드
-    if (o.quiet) g.audio.play(o.material === 'metal' ? 'mat_metal' : o.material === 'fire' ? 'mat_fire' : o.material === 'lightning' ? 'mat_lightning' : 'mat_flesh', { pos: m.pos, vol: 0.55 });
+    if (o.quiet) {
+      const id = o.material === 'metal' ? 'mat_metal' : o.material === 'fire' ? 'mat_fire' : o.material === 'lightning' ? 'mat_lightning' : o.material === 'pierce' ? 'arrow_thunk' : 'mat_flesh';
+      g.audio.play(id, { pos: m.pos, vol: 0.55 });
+    }
     else g.audio.hit(o.material, tier, hitPos);
     // 몸체 재질 레이어 (골렘 = 돌 소리)
     if (m.spec.body === 'blunt') g.audio.play('mat_blunt', { pos: m.pos, vol: 0.6, rate: 0.8 });

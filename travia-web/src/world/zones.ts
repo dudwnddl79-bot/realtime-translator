@@ -4,13 +4,19 @@ import type { MonsterId } from '../config/monsters';
 
 export type ZoneId = 'field' | 'dungeon';
 
-export interface TreeInst { x: number; z: number; s: number; kind: 0 | 1 }
+/** kind 0 = 침엽수, 1/2 = 활엽수 변형 */
+export interface TreeInst { x: number; z: number; s: number; kind: 0 | 1 | 2 }
 export interface RockInst { x: number; z: number; s: number }
 export interface FenceInst { x: number; z: number; horiz: boolean }
-export interface HouseInst { x: number; z: number; w: number; d: number; roof: number }
+export interface HouseInst { x: number; z: number; w: number; d: number; roof: number; chimney: boolean }
 export interface NpcSpawn { kind: 'merchant' | 'healer'; x: number; z: number; name: string }
 export interface PortalDef { x: number; z: number; to: ZoneId; label: string; arrive: { x: number; z: number } }
 export interface SpawnDef { monster: MonsterId; x: number; z: number; r: number; count: number; level: number }
+
+export type PropKind =
+  | 'bush' | 'log' | 'stump' | 'mushrooms' | 'barrel' | 'crate' | 'lamp' | 'stall' | 'well' | 'banner' | 'signpost' | 'hay'
+  | 'pillar' | 'brokenPillar' | 'brazier' | 'skull' | 'rubble' | 'cobweb';
+export interface PropInst { kind: PropKind; x: number; z: number; rot: number; s: number; color?: number }
 
 export interface ZoneDef {
   id: ZoneId;
@@ -21,13 +27,16 @@ export interface ZoneDef {
   rocks: RockInst[];
   fences: FenceInst[];
   houses: HouseInst[];
-  walls: { x: number; z: number }[];
+  walls: { x: number; z: number; low: boolean }[];
   torches: { x: number; z: number }[];
   flowers: { x: number; z: number; c: number }[];
-  grass: { x: number; z: number; s: number }[];
+  grass: { x: number; z: number; s: number; r: number }[];
+  props: PropInst[];
   npcs: NpcSpawn[];
   portals: PortalDef[];
   spawns: SpawnDef[];
+  water?: { x: number; z: number; r: number };
+  runeCircle?: { x: number; z: number; r: number };
   town?: { x0: number; z0: number; x1: number; z1: number };
   fountain?: { x: number; z: number };
   dark: boolean;
@@ -45,11 +54,13 @@ export function makeField(): ZoneDef {
   const noise = makeNoise(77);
   const town = { x0: 31, z0: 32, x1: 49, z1: 48 };
   const portal = { x: 12, z: 12 };
+  const pond = { x: 61, z: 31.5, r: 3.6 };
 
-  // 0 없음, 1 나무, 2 바위, 3 울타리, 4 건물, 5 분수
+  // 0 없음, 1 나무, 2 바위, 3 울타리, 4 건물, 5 분수, 6 물, 7 막는 소품
   const obs = new Uint8Array(W * H);
   const id = (x: number, z: number): number => z * W + x;
   const inTown = (x: number, z: number, m = 0): boolean => x >= town.x0 - m && x <= town.x1 + m && z >= town.z0 - m && z <= town.z1 + m;
+  const nearPond = (x: number, z: number, m = 0): boolean => Math.hypot(x + 0.5 - pond.x, z + 0.5 - pond.z) < pond.r + m;
 
   for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) g.tile[id(x, z)] = inTown(x, z) ? T.Stone : T.Grass;
 
@@ -78,10 +89,20 @@ export function makeField(): ZoneDef {
   carvePath(30, 40, 3, 38, 3);
   carvePath(50, 40, 77, 42, 3);
 
+  // 연못 (물가는 모래빛 흙)
+  for (let z = 0; z < H; z++) {
+    for (let x = 0; x < W; x++) {
+      if (nearPond(x, z)) {
+        obs[id(x, z)] = 6;
+        g.tile[id(x, z)] = T.Water;
+      } else if (nearPond(x, z, 1.2)) g.tile[id(x, z)] = T.Dirt;
+    }
+  }
+
   const spawns: SpawnDef[] = [
     { monster: 'slime', x: 57, z: 56, r: 6, count: 7, level: 1 },
     { monster: 'slime', x: 24, z: 57, r: 5, count: 5, level: 2 },
-    { monster: 'goblin', x: 59, z: 21, r: 6, count: 5, level: 3 },
+    { monster: 'goblin', x: 59, z: 19, r: 5, count: 5, level: 3 },
     { monster: 'wolf', x: 21, z: 25, r: 6, count: 5, level: 4 },
     { monster: 'wolf', x: 66, z: 66, r: 5, count: 3, level: 5 },
   ];
@@ -107,19 +128,51 @@ export function makeField(): ZoneDef {
   }
 
   const houses: HouseInst[] = [
-    { x: 33, z: 34, w: 4, d: 3, roof: 0xb4483a },
-    { x: 43, z: 34, w: 5, d: 3, roof: 0x3a6db4 },
-    { x: 33, z: 44, w: 4, d: 3, roof: 0x6b8a3a },
-    { x: 44, z: 44, w: 4, d: 3, roof: 0x9a5ab4 },
+    { x: 33, z: 34, w: 4, d: 3, roof: 0xb4483a, chimney: true },
+    { x: 43, z: 34, w: 5, d: 3, roof: 0x3a6db4, chimney: false },
+    { x: 33, z: 44, w: 4, d: 3, roof: 0x6b8a3a, chimney: false },
+    { x: 44, z: 44, w: 4, d: 3, roof: 0x9a5ab4, chimney: true },
   ];
   for (const h of houses) for (let z = h.z; z < h.z + h.d; z++) for (let x = h.x; x < h.x + h.w; x++) obs[id(x, z)] = 4;
   const fountain = { x: 40, z: 40 };
   for (let z = 39; z <= 40; z++) for (let x = 39; x <= 40; x++) obs[id(x, z)] = 5;
 
+  // ---- 마을 소품 (막는 것은 칸을 막음) ----
+  const props: PropInst[] = [];
+  const block = (x: number, z: number): void => {
+    obs[id(Math.floor(x), Math.floor(z))] = 7;
+  };
+  const prop = (kind: PropKind, x: number, z: number, rot = 0, s = 1, blocks = false, color?: number): void => {
+    props.push({ kind, x, z, rot, s, color });
+    if (blocks) block(x, z);
+  };
+  prop('stall', 38.0, 34.6, 0, 1, false);
+  block(37.5, 34.6);
+  block(38.5, 34.6);
+  for (const [x, z] of [[38.5, 38.5], [41.5, 38.5], [38.5, 41.5], [41.5, 41.5]]) prop('lamp', x, z, Math.atan2(40 - z, 40 - x) - Math.PI / 2 + Math.PI, 1, true);
+  prop('well', 35.5, 38.5, 0.3, 1, true);
+  for (const [x, z, k] of [[32.5, 37.6, 'barrel'], [32.6, 38.4, 'barrel'], [32.5, 42.6, 'crate'], [47.5, 37.5, 'crate'], [47.4, 36.7, 'crate'], [47.5, 42.5, 'barrel'], [37.6, 44.5, 'barrel'], [42.5, 47.3, 'crate'], [48.0, 47.0, 'hay'], [32.6, 47.2, 'hay']] as [number, number, PropKind][]) {
+    prop(k, x, z, rng.range(0, Math.PI * 2), rng.range(0.9, 1.1), true);
+  }
+  const bannerColors = [0xc0302a, 0x2a5ac0];
+  [[40, town.z0, true], [40, town.z1, true], [town.x0, 40, false], [town.x1, 40, false]].forEach(([gx, gz, horiz], i) => {
+    const c = bannerColors[i % 2];
+    if (horiz) {
+      prop('banner', (gx as number) - 1.5, (gz as number) + 0.5, 0, 1, false, c);
+      prop('banner', (gx as number) + 2.5, (gz as number) + 0.5, 0, 1, false, c);
+    } else {
+      prop('banner', (gx as number) + 0.5, (gz as number) - 1.5, Math.PI / 2, 1, false, c);
+      prop('banner', (gx as number) + 0.5, (gz as number) + 2.5, Math.PI / 2, 1, false, c);
+    }
+  });
+  prop('signpost', 41.8, 29.8, 0.4);
+  prop('signpost', 28.6, 41.8, 1.2);
+  prop('signpost', 51.5, 38.4, -0.8);
+
   // 들판의 나무/바위 군락
   for (let z = 2; z < H - 2; z++) {
     for (let x = 2; x < W - 2; x++) {
-      if (inTown(x, z, 3)) continue;
+      if (inTown(x, z, 3) || nearPond(x, z, 1.5)) continue;
       if (g.tile[id(x, z)] === T.Dirt) continue;
       if (Math.hypot(x - portal.x, z - portal.z) < 5) continue;
       let k = 1;
@@ -157,17 +210,29 @@ export function makeField(): ZoneDef {
   const trees: TreeInst[] = [];
   const rocks: RockInst[] = [];
   const flowers: { x: number; z: number; c: number }[] = [];
-  const grass: { x: number; z: number; s: number }[] = [];
+  const grass: { x: number; z: number; s: number; r: number }[] = [];
   const flowerColors = [0xff6b8b, 0xffe066, 0xc08bff, 0xffffff, 0x7fd1ff];
   for (let z = 0; z < H; z++) {
     for (let x = 0; x < W; x++) {
       const o = obs[id(x, z)];
-      if (o === 1) trees.push({ x: x + 0.5 + rng.range(-0.2, 0.2), z: z + 0.5 + rng.range(-0.2, 0.2), s: rng.range(0.85, 1.35), kind: rng.next() < 0.55 ? 0 : 1 });
-      else if (o === 2) rocks.push({ x: x + 0.5, z: z + 0.5, s: rng.range(0.7, 1.3) });
-      else if (o === 0 && g.tile[id(x, z)] === T.Grass) {
+      const tile = g.tile[id(x, z)];
+      if (o === 1) {
+        const kind = (rng.next() < 0.45 ? 0 : rng.next() < 0.5 ? 1 : 2) as 0 | 1 | 2;
+        trees.push({ x: x + 0.5 + rng.range(-0.2, 0.2), z: z + 0.5 + rng.range(-0.2, 0.2), s: rng.range(0.85, 1.3), kind });
+        if (rng.next() < 0.12) prop('mushrooms', x + rng.range(0, 1), z + rng.range(0, 1), rng.range(0, 6), rng.range(0.8, 1.3));
+      } else if (o === 2) {
+        const r = rng.next();
+        if (r < 0.6) rocks.push({ x: x + 0.5, z: z + 0.5, s: rng.range(0.8, 1.35) });
+        else if (r < 0.8) prop('log', x + 0.5, z + 0.5, rng.range(0, Math.PI), rng.range(0.85, 1.1));
+        else prop('stump', x + 0.5, z + 0.5, rng.range(0, 6), rng.range(0.9, 1.2));
+      } else if (o === 0 && tile === T.Grass) {
         if (rng.next() < 0.05) flowers.push({ x: x + rng.range(0.1, 0.9), z: z + rng.range(0.1, 0.9), c: flowerColors[rng.int(0, flowerColors.length - 1)] });
-        const tufts = rng.int(0, 2);
-        for (let k = 0; k < tufts; k++) grass.push({ x: x + rng.range(0, 1), z: z + rng.range(0, 1), s: rng.range(0.6, 1.2) });
+        if (rng.next() < 0.022) prop('bush', x + rng.range(0.2, 0.8), z + rng.range(0.2, 0.8), rng.range(0, 6), rng.range(0.7, 1.15));
+        // 풀은 최대 밀도로 만들어 두고, 그래픽 품질에 따라 WorldView 에서 일부만 그린다
+        const tufts = 2 + rng.int(0, 2);
+        for (let k = 0; k < tufts; k++) grass.push({ x: x + rng.range(0, 1), z: z + rng.range(0, 1), s: rng.range(0.7, 1.35), r: rng.next() });
+      } else if (o === 0 && tile === T.Dirt && rng.next() < 0.25) {
+        grass.push({ x: x + rng.range(0, 1), z: z + rng.range(0, 1), s: rng.range(0.5, 0.8), r: rng.next() });
       }
     }
   }
@@ -185,12 +250,14 @@ export function makeField(): ZoneDef {
     torches: [],
     flowers,
     grass,
+    props,
     npcs: [
-      { kind: 'merchant', x: 38.5, z: 37.8, name: '상인 로웰' },
+      { kind: 'merchant', x: 38.0, z: 35.9, name: '상인 로웰' },
       { kind: 'healer', x: 44.5, z: 39.4, name: '사제 엘리나' },
     ],
     portals: [{ x: portal.x + 0.5, z: portal.z + 0.5, to: 'dungeon', label: '잊혀진 지하묘지', arrive: { x: 9.5, z: 41.5 } }],
     spawns,
+    water: pond,
     town,
     fountain,
     dark: false,
@@ -226,26 +293,57 @@ export function makeDungeon(): ZoneDef {
     for (let z = Math.min(a.z, b.z); z <= Math.max(a.z, b.z); z++) for (let o = -1; o <= 1; o++) open(b.x + o, z);
   }
 
-  const walls: { x: number; z: number }[] = [];
+  // ---- 소품: 기둥/화로는 칸을 막는다 ----
+  const props: PropInst[] = [];
+  const prop = (kind: PropKind, x: number, z: number, rot = 0, s = 1, blocks = false): void => {
+    props.push({ kind, x, z, rot, s });
+    if (blocks) g.walk[g.idx(Math.floor(x), Math.floor(z))] = 0;
+  };
+  const pillarAt: [number, number, boolean][] = [
+    [19.5, 36.5, true], [26.5, 36.5, false], [19.5, 43.5, true], [26.5, 43.5, true],
+    [13.5, 5.5, true], [27.5, 5.5, true], [13.5, 15.5, true], [27.5, 15.5, false],
+    [36.5, 37.5, true], [43.5, 44.5, false],
+  ];
+  for (const [x, z, whole] of pillarAt) prop(whole ? 'pillar' : 'brokenPillar', x, z, rng.range(0, 6), 1, true);
+  for (const [x, z] of [[15.5, 10.5], [25.5, 10.5], [43.5, 37.5], [38.0, 21.5], [41.5, 27.0]]) prop('brazier', x, z, 0, 1, true);
+
+  const walls: { x: number; z: number; low: boolean }[] = [];
   const torches: { x: number; z: number }[] = [];
   for (let z = 0; z < H; z++) {
     for (let x = 0; x < W; x++) {
-      if (g.walk[g.idx(x, z)] === 1) continue;
+      if (g.tile[g.idx(x, z)] !== T.Wall) continue;
       let near = false;
       let side = false;
       for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
-        if (g.canWalk(x + dx, z + dz)) {
+        const nx = x + dx;
+        const nz = z + dz;
+        if (g.inside(nx, nz) && g.tile[g.idx(nx, nz)] === T.Floor) {
           near = true;
           if (Math.abs(dx) + Math.abs(dz) === 1) side = true;
         }
       }
-      if (near) {
-        walls.push({ x, z });
-        if (side && rng.next() < 0.09 && torches.length < 12) {
-          if (torches.every((t) => Math.hypot(t.x - x, t.z - z) > 6)) torches.push({ x, z });
-        }
+      if (!near) continue;
+      // 카메라(+x,+z) 쪽 벽은 낮게: 바닥이 이 벽의 -x/-z 쪽에 있으면 바닥과 카메라 사이에 놓인 벽
+      const floorAt = (dx: number, dz: number): boolean => g.inside(x + dx, z + dz) && g.tile[g.idx(x + dx, z + dz)] === T.Floor;
+      const low = floorAt(-1, 0) || floorAt(0, -1) || floorAt(-1, -1);
+      walls.push({ x, z, low });
+      if (!low && side && rng.next() < 0.12 && torches.length < 12) {
+        if (torches.every((t) => Math.hypot(t.x - x, t.z - z) > 6)) torches.push({ x, z });
       }
     }
+  }
+
+  // 해골/잔해/거미줄 장식 (막지 않음)
+  for (let i = 0; i < 70; i++) {
+    const x = rng.range(1, W - 1);
+    const z = rng.range(1, H - 1);
+    if (!g.canWalkWorld(x, z)) continue;
+    prop(rng.next() < 0.55 ? 'skull' : 'rubble', x, z, rng.range(0, 6), rng.range(0.8, 1.3));
+  }
+  for (const r of rooms) {
+    // 방의 안쪽(카메라 반대편) 모서리에 거미줄
+    prop('cobweb', r.x, r.z, 0, rng.range(0.9, 1.4));
+    if (rng.next() < 0.6) prop('cobweb', r.x + r.w, r.z, Math.PI / 2, rng.range(0.8, 1.2));
   }
 
   const boss = center(rooms[4]);
@@ -262,6 +360,7 @@ export function makeDungeon(): ZoneDef {
     torches,
     flowers: [],
     grass: [],
+    props,
     npcs: [],
     portals: [{ x: 5.5, z: 41.5, to: 'field', label: '초원으로 나가기', arrive: { x: 15.5, z: 15.5 } }],
     spawns: [
@@ -271,6 +370,7 @@ export function makeDungeon(): ZoneDef {
       { monster: 'shadow_wolf', x: 38, z: 24, r: 3, count: 2, level: 8 },
       { monster: 'golem', x: boss.x, z: boss.z - 1, r: 0, count: 1, level: 10 },
     ],
+    runeCircle: { x: boss.x + 0.5, z: boss.z - 0.5, r: 4.5 },
     dark: true,
   };
 }

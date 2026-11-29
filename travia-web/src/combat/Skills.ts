@@ -5,6 +5,7 @@ import { dist2, rr, easeInCubic } from '../core/util';
 import type { Player } from '../entity/Player';
 import type { Monster } from '../entity/Monster';
 import type { Game } from '../Game';
+import { arrowMesh } from '../entity/Projectiles';
 
 const col = new THREE.Color();
 const FIRE = [0xff3a10, 0xff7a20, 0xffb040, 0xffe8a0];
@@ -56,6 +57,104 @@ export class Skills {
       case 'fireball': return this.fireball(p, def, mult, target);
       case 'meteor': return this.meteor(p, def, mult, point);
       case 'chain_lightning': return this.chain(p, def, mult, target);
+      case 'piercing_shot': return this.piercing(p, def, mult, target);
+      case 'arrow_rain': return this.arrowRain(p, def, mult, point);
+      case 'multishot': return this.multishot(p, def, mult, target);
+    }
+  }
+
+  // ---------------- 궁수 ----------------
+  /** 관통 사격: 직선으로 날아가며 경로 위의 모든 적을 꿰뚫는다 */
+  private piercing(p: Player, def: SkillDef, mult: number, m: Monster | null): void {
+    const g = this.g;
+    if (!m || m.dead) return;
+    const start = p.rig.tip.getWorldPosition(new THREE.Vector3());
+    start.y = 0.95;
+    const dir = new THREE.Vector3().subVectors(m.pos, p.pos).setY(0).normalize();
+    const len = 13;
+    const a = arrowMesh(def.color);
+    a.obj.scale.setScalar(1.7);
+    a.obj.position.copy(start);
+    a.obj.lookAt(start.clone().add(dir));
+    const hit = new Set<Monster>();
+    g.audio.play('bow_release', { pos: p.pos, vol: 1, rate: 0.75 });
+    g.audio.play('swing_heavy', { pos: p.pos, vol: 0.7, rate: 1.3 });
+    g.fx.ring(p.pos.clone(), def.color, 1.8, 0.3);
+    g.cam.addTrauma(0.2);
+    const cur = new THREE.Vector3();
+    g.fx.custom(a.obj, len / 32, (pr) => {
+      cur.copy(start).addScaledVector(dir, len * pr);
+      a.obj.position.copy(cur);
+      for (let i = 0; i < 4; i++) {
+        col.setHex(i % 2 ? def.color : 0xffffff);
+        g.fx.particles.emit({ x: cur.x + rr(-0.06, 0.06), y: cur.y + rr(-0.06, 0.06), z: cur.z + rr(-0.06, 0.06), vx: -dir.x * 2 + rr(-0.5, 0.5), vy: rr(-0.3, 0.3), vz: -dir.z * 2 + rr(-0.5, 0.5), life: rr(0.2, 0.35), size: rr(0.15, 0.28), sizeEnd: 0.03, color: col, grav: 0, drag: 2 });
+      }
+      for (const o of g.monsters) {
+        if (o.dead || hit.has(o)) continue;
+        if (dist2(o.pos, cur) <= def.radius + o.radius) {
+          hit.add(o);
+          g.combat.playerHits(o, { mult, tier: 'skill', material: 'pierce', color: def.color, knock: 8, from: cur.clone().addScaledVector(dir, -1), quiet: hit.size > 1 });
+        }
+      }
+      if (!g.grid.canWalkWorld(cur.x, cur.z) && pr > 0.05) a.obj.visible = false;
+    }, () => a.dispose());
+  }
+
+  /** 화살 비: 지정 지역에 10차례 화살이 쏟아진다 */
+  private arrowRain(p: Player, def: SkillDef, mult: number, point: THREE.Vector3): void {
+    const g = this.g;
+    const at = point.clone().setY(0);
+    g.audio.play('bow_release', { pos: p.pos, vol: 1, rate: 0.9 });
+    // 하늘로 솟구치는 빛줄기
+    const up = p.rig.tip.getWorldPosition(new THREE.Vector3());
+    for (let i = 0; i < 24; i++) {
+      col.setHex(i % 2 ? def.color : 0xffffff);
+      g.fx.particles.emit({ x: up.x, y: up.y, z: up.z, vx: rr(-1, 1), vy: rr(14, 20), vz: rr(-1, 1), life: 0.35, size: rr(0.12, 0.2), sizeEnd: 0.05, color: col, grav: 0, drag: 0 });
+    }
+    g.fx.magicCircle(at, def.color, def.radius, 1.9, 0.8);
+    const waves = 10;
+    g.timers.after(0.35, () => g.audio.play('arrow_rain', { pos: at, vol: 1 }));
+    for (let w = 0; w < waves; w++) {
+      g.timers.after(0.35 + w * 0.12, () => {
+        for (let k = 0; k < 4; k++) {
+          const a = rr(0, Math.PI * 2);
+          const r = Math.sqrt(Math.random()) * def.radius;
+          const land = new THREE.Vector3(at.x + Math.cos(a) * r, 0.1, at.z + Math.sin(a) * r);
+          const from = land.clone().add(new THREE.Vector3(-1.2, 8, -1.2));
+          const ar = arrowMesh(def.color);
+          ar.obj.position.copy(from);
+          ar.obj.lookAt(land);
+          g.fx.custom(ar.obj, 0.16, (pr) => ar.obj.position.lerpVectors(from, land, pr), () => {
+            ar.dispose();
+            g.fx.burst(land, 5, [0xb0a080, def.color], 2, { up: 1.2, grav: 12, size: 0.12, life: 0.3 });
+          });
+        }
+        const targets = this.monstersIn(at, def.radius);
+        targets.forEach((t, k) => g.combat.playerHits(t, { mult, tier: 'skill', material: 'pierce', color: def.color, knock: 1.5, from: at, quiet: k > 0 || w % 3 !== 0 }));
+      });
+    }
+  }
+
+  /** 다발 사격: 대상과 주변 적 최대 5명에게 유도 화살 */
+  private multishot(p: Player, def: SkillDef, mult: number, m: Monster | null): void {
+    const g = this.g;
+    if (!m || m.dead) return;
+    const others = g.monsters
+      .filter((o) => !o.dead && o !== m && dist2(o.pos, m.pos) <= def.radius)
+      .sort((a, b) => dist2(a.pos, m.pos) - dist2(b.pos, m.pos))
+      .slice(0, 4);
+    const targets = [m, ...others];
+    const tip = p.rig.tip.getWorldPosition(new THREE.Vector3());
+    g.audio.play('bow_release', { pos: p.pos, vol: 1, rate: 1.1 });
+    g.timers.after(0.04, () => g.audio.play('bow_release', { pos: p.pos, vol: 0.7, rate: 1.25 }));
+    for (let i = 0; i < 5; i++) {
+      const t = targets[i % targets.length];
+      // 부채꼴로 퍼져 나간 뒤 유도
+      const side = new THREE.Vector3(Math.cos(p.facing), 0, -Math.sin(p.facing)).multiplyScalar((i - 2) * 0.25);
+      const from = tip.clone().add(side);
+      g.timers.after(i * 0.03, () => {
+        g.projectiles.playerArrow(from, t, () => g.combat.playerHits(t, { mult, tier: 'skill', material: 'pierce', color: def.color, knock: 4, quiet: i > 0 }), def.color, 20);
+      });
     }
   }
 

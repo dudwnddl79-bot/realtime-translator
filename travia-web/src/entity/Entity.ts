@@ -12,8 +12,9 @@ function blobShadowTexture(): THREE.Texture {
   cv.width = cv.height = S;
   const g = cv.getContext('2d')!;
   const grd = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
-  grd.addColorStop(0, 'rgba(0,0,0,0.55)');
-  grd.addColorStop(0.6, 'rgba(0,0,0,0.3)');
+  // 실시간 그림자가 있으므로 발밑 접촉 그림자 정도로만 옅게
+  grd.addColorStop(0, 'rgba(0,0,0,0.42)');
+  grd.addColorStop(0.5, 'rgba(0,0,0,0.18)');
   grd.addColorStop(1, 'rgba(0,0,0,0)');
   g.fillStyle = grd;
   g.fillRect(0, 0, S, S);
@@ -70,6 +71,28 @@ export abstract class Entity {
     return this.rig.height;
   }
 
+  /** 마우스를 올렸을 때 외곽광 색 (몬스터 = 붉게, NPC = 금색) */
+  protected hoverRim = new THREE.Color(0.9, 0.25, 0.15);
+
+  /**
+   * 가려짐 실루엣: 같은 지오메트리를 "더 깊은 곳에서만 그려지는" 가산 재질로 한 번 더 그린다.
+   * 렌더 순서: 월드(0) → 실루엣(1) → 본체(2). 본체보다 먼저 그려서 자기 몸에 가려진 부분은 제외.
+   */
+  addSilhouette(color: number): void {
+    const mat = new THREE.MeshBasicMaterial({ color, depthFunc: THREE.GreaterDepth, depthWrite: false, blending: THREE.AdditiveBlending, transparent: false });
+    const meshes: THREE.Mesh[] = [];
+    this.rig.body.traverse((o) => {
+      if (o instanceof THREE.Mesh) meshes.push(o);
+    });
+    for (const m of meshes) {
+      const s = new THREE.Mesh(m.geometry, mat);
+      s.renderOrder = 1;
+      s.castShadow = false;
+      m.add(s);
+      m.renderOrder = 2;
+    }
+  }
+
   /** 몸 중앙 높이의 월드 좌표 */
   center(out = new THREE.Vector3()): THREE.Vector3 {
     return out.set(this.pos.x, this.rig.height * 0.55, this.pos.z);
@@ -111,6 +134,8 @@ export abstract class Entity {
       mats[i].emissive.setRGB(base.r + this.flashColor.r * k, base.g + this.flashColor.g * k, base.b + this.flashColor.b * k);
       mats[i].emissiveIntensity = 1;
     }
+    // 외곽광: 마우스 올림 강조
+    this.rig.rim.lerp(this.hovered ? this.hoverRim : this.rig.baseRim, Math.min(1, realDt * 18));
     // squash & stretch (히트스톱 중에도 값은 유지, 진행은 멈춤)
     this.squash.k = FEEL.squash.stiffness;
     this.squash.c = FEEL.squash.damping;

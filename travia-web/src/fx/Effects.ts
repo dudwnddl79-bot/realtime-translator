@@ -18,9 +18,12 @@ export interface TelegraphHandle {
 }
 
 const tmpC = new THREE.Color();
+const STAR_H = new THREE.PlaneGeometry(1, 0.16);
+const STAR_V = new THREE.PlaneGeometry(0.16, 1);
+const STAR_C = new THREE.PlaneGeometry(0.6, 0.6);
 
 /** 룬 문양 마법진 텍스처 (흰색 → 재질 색으로 틴트) */
-function makeCircleTexture(): THREE.CanvasTexture {
+export function makeCircleTexture(): THREE.CanvasTexture {
   const S = 256;
   const cv = document.createElement('canvas');
   cv.width = cv.height = S;
@@ -243,10 +246,8 @@ export class Effects {
   impactStar(pos: THREE.Vector3, size: number, color: number): void {
     const mat = new THREE.MeshBasicMaterial({ map: this.radialTex, color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false });
     const g = new THREE.Group();
-    const a = new THREE.Mesh(new THREE.PlaneGeometry(1, 0.16), mat);
-    const b = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 1), mat);
-    const c = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.6), mat);
-    g.add(a, b, c);
+    // 지오메트리는 공유(매 타격마다 새로 만들면 GC 끊김의 원인)
+    g.add(new THREE.Mesh(STAR_H, mat), new THREE.Mesh(STAR_V, mat), new THREE.Mesh(STAR_C, mat));
     g.position.copy(pos);
     g.rotation.z = rr(0, Math.PI);
     g.renderOrder = 20;
@@ -259,12 +260,7 @@ export class Effects {
         g.scale.set(s, s, s);
         mat.opacity = (1 - p) * 1.4;
       },
-      dispose: () => {
-        mat.dispose();
-        a.geometry.dispose();
-        b.geometry.dispose();
-        c.geometry.dispose();
-      },
+      dispose: () => mat.dispose(),
     });
   }
 

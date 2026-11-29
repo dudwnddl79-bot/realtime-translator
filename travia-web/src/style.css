@@ -41,6 +41,14 @@ canvas#game.cursor-talk { cursor: pointer; }
 .label.npc .nm { color: #ffe9a8; }
 .label.portal .nm { color: #d6b8ff; font-size: 13px; }
 .label.mob .nm { color: #ffb0a0; }
+.label.me .nm { color: #bfe3ff; font-size: 12px; }
+#fps { position: fixed; right: 208px; top: 16px; font-size: 12px; font-weight: 700; color: #9fe8a0; background: rgba(0,0,0,.5); padding: 2px 8px; border-radius: 4px; display: none; }
+.opt-row select { flex: 1; font-family: var(--font); font-size: 12px; background: #1e1812; color: var(--text); border: 1px solid #6b5534; border-radius: 4px; padding: 3px; }
+.name-row { display: flex; gap: 10px; align-items: center; justify-content: center; margin: -10px 0 18px; }
+.name-row label { color: var(--muted); font-size: 13px; }
+.name-row input { font-family: var(--font); font-size: 15px; width: 180px; padding: 6px 10px; text-align: center; color: #ffe2a0; background: rgba(0,0,0,.5);
+  border: 1px solid #8a6a40; border-radius: 6px; outline: none; user-select: text; -webkit-user-select: text; }
+.name-row input:focus { border-color: var(--gold); box-shadow: 0 0 10px rgba(232,200,122,.35); }
 .label .hpb { width: 54px; height: 6px; margin: 2px auto 0; background: rgba(0,0,0,.7); border: 1px solid rgba(0,0,0,.9); border-radius: 2px; overflow: hidden; }
 .label .hpb > i { display: block; height: 100%; background: linear-gradient(#ff6a5a, #c0281e); }
 

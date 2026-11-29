@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { CLASSES, expToNext, type ClassId } from '../config/classes';
 import { ITEMS, SHOP_STOCK, sellPrice, type Item } from '../config/items';
 import { SKILLS, skillMult } from '../config/skills';
-import { FEEL } from '../config/feel';
+import { FEEL, saveGfx } from '../config/feel';
 import { T } from '../world/Grid';
 import { canUpgradeSkill, countItem, skillPointsLeft } from '../state/PlayerState';
 import type { Npc } from '../entity/Npc';
@@ -70,7 +70,7 @@ export class Hud {
   // =========================================================
   // 시작 화면
   // =========================================================
-  showStart(hasSave: { cls: ClassId; level: number } | null): Promise<{ cls: ClassId; cont: boolean }> {
+  showStart(hasSave: { cls: ClassId; level: number } | null): Promise<{ cls: ClassId; cont: boolean; name: string }> {
     const st = document.getElementById('start')!;
     const color: Record<ClassId, string> = { warrior: '#5a6a8a', mage: '#4a3a8a', archer: '#4a6a3a', cleric: '#8a7a4a' };
     const glyph: Record<ClassId, string> = { warrior: '검', mage: '마', archer: '궁', cleric: '성' };
@@ -78,6 +78,7 @@ export class Hud {
       <div class="inner">
         <h1>아스테라 연대기</h1>
         <h2>ASTERA CHRONICLE · 쿼터뷰 액션 MMORPG 프로토타입</h2>
+        <div class="name-row"><label>캐릭터 이름</label><input id="pname" maxlength="10" value="모험가${Math.floor(1000 + Math.random() * 9000)}" spellcheck="false"></div>
         <div class="classes">
           ${(Object.keys(CLASSES) as ClassId[]).map((id) => {
             const c = CLASSES[id];
@@ -96,8 +97,9 @@ export class Hud {
         const t = e.target as HTMLElement;
         const card = t.closest<HTMLElement>('.cls-card');
         const cont = t.closest<HTMLElement>('[data-cont]');
-        if (cont && hasSave) resolve({ cls: hasSave.cls, cont: true });
-        else if (card && !card.classList.contains('off')) resolve({ cls: card.dataset.cls as ClassId, cont: false });
+        const name = (document.getElementById('pname') as HTMLInputElement | null)?.value ?? '';
+        if (cont && hasSave) resolve({ cls: hasSave.cls, cont: true, name });
+        else if (card && !card.classList.contains('off')) resolve({ cls: card.dataset.cls as ClassId, cont: false, name });
       });
     });
   }
@@ -156,7 +158,8 @@ export class Hud {
     });
     hb.appendChild(mb);
 
-    add('help', `<div id="help"><b>좌클릭</b> 이동 · 몬스터 클릭 = 자동 공격<br><b>1~6</b> 스킬 (마우스 위치 대상) · <b>7/8</b> 물약<br><b>I</b> 가방 · <b>K</b> 스킬 · <b>O</b> 설정 · <b>M</b> 음소거 · <b>\`</b> 디버그</div>`);
+    add('help', `<div id="help"><b>좌클릭</b> 이동 · 몬스터 클릭 = 자동 공격 · <b>Tab</b> 가까운 적<br><b>1~6</b> 스킬 (마우스 위치 대상) · <b>7/8</b> 물약 · <b>휠</b> 줌<br><b>I</b> 가방 · <b>K</b> 스킬 · <b>O</b> 설정 · <b>M</b> 음소거 · <b>\`</b> 디버그</div>`);
+    add('fps', `<div id="fps"></div>`);
     add('banner', `<div id="banner"></div>`);
     add('vignette', `<div id="vignette"></div>`);
     add('lowhp', `<div id="lowhp"></div>`);
@@ -201,7 +204,10 @@ export class Hud {
     const d = p.data;
     const st = p.stats;
     const S = this.els.status;
-    S.querySelector('.pg')!.textContent = d.cls === 'mage' ? '마' : '검';
+    S.querySelector('.pg')!.textContent = d.cls === 'mage' ? '마' : d.cls === 'archer' ? '궁' : '검';
+    const fpsEl = this.els.fps;
+    fpsEl.style.display = FEEL.gfx.showFps ? 'block' : 'none';
+    if (FEEL.gfx.showFps) fpsEl.textContent = `${Math.round(g.fps)} FPS`;
     S.querySelector('.lv')!.textContent = `Lv.${d.level}`;
     S.querySelector('.cn')!.textContent = CLASSES[d.cls].name;
     S.querySelector('.gold')!.textContent = `${d.gold.toLocaleString()} G`;
@@ -334,6 +340,11 @@ export class Hud {
 
   private updateLabels(): void {
     const g = this.g;
+    const pl = g.player;
+    const PL = this.label(pl, 'me', `<div class="nm"></div>`);
+    const nm = `${pl.data.name ?? CLASSES[pl.data.cls].name}  Lv.${pl.data.level}`;
+    if (PL.nm && PL.nm.textContent !== nm) PL.nm.textContent = nm;
+    this.place(PL, pl.pos.x, pl.height + 0.5, pl.pos.z, !pl.dead);
     for (const n of g.npcs) {
       const L = this.label(n, 'npc', `<div class="role">${n.kind === 'merchant' ? '상점' : '치유'}</div><div class="nm">${esc(n.name)}</div>`);
       this.place(L, n.pos.x, n.height + 0.55, n.pos.z, true);
@@ -592,7 +603,12 @@ export class Hud {
         `<div class="opt-row"><label>${label}</label><input type="range" min="0" max="1" step="0.05" value="${a[key]}" data-vol="${key}"><span class="v">${Math.round(a[key] * 100)}</span></div>`;
       body.innerHTML = `${row('master', '전체')}${row('bgm', '배경음')}${row('sfx', '효과음')}${row('ui', 'UI')}
         <div class="opt-row"><label>음소거</label><input type="checkbox" data-mute ${a.muted ? 'checked' : ''}><span class="hint" style="margin:0">M 키</span></div>
+        <div class="opt-row"><label>그래픽</label><select data-quality>
+          <option value="high" ${FEEL.gfx.quality === 'high' ? 'selected' : ''}>높음 (그림자·풀 최대)</option>
+          <option value="mid" ${FEEL.gfx.quality === 'mid' ? 'selected' : ''}>중간</option>
+          <option value="low" ${FEEL.gfx.quality === 'low' ? 'selected' : ''}>낮음 (저사양)</option></select></div>
         <div class="opt-row"><label>빛 번짐</label><input type="checkbox" data-bloom ${FEEL.bloom.enabled ? 'checked' : ''}><span class="hint" style="margin:0">느리면 끄세요</span></div>
+        <div class="opt-row"><label>FPS 표시</label><input type="checkbox" data-fps ${FEEL.gfx.showFps ? 'checked' : ''}></div>
         <div class="opt-row" style="margin-top:12px"><button class="btn" data-save>지금 저장</button><button class="btn" data-debug>디버그 패널 (\`)</button><button class="btn" data-reset>새로 시작</button></div>
         <div class="hint">진행은 30초마다 이 브라우저에 자동 저장됩니다.</div>`;
       body.querySelectorAll<HTMLInputElement>('[data-vol]').forEach((inp) =>
@@ -610,6 +626,16 @@ export class Hud {
       body.querySelector<HTMLInputElement>('[data-bloom]')!.addEventListener('change', (e) => {
         FEEL.bloom.enabled = (e.target as HTMLInputElement).checked;
         this.g.applyBloom();
+      });
+      body.querySelector<HTMLSelectElement>('[data-quality]')!.addEventListener('change', (e) => {
+        FEEL.gfx.quality = (e.target as HTMLSelectElement).value as typeof FEEL.gfx.quality;
+        saveGfx();
+        this.g.applyQuality();
+        this.log(`그래픽 품질: ${(e.target as HTMLSelectElement).selectedOptions[0].textContent}`, 'sys');
+      });
+      body.querySelector<HTMLInputElement>('[data-fps]')!.addEventListener('change', (e) => {
+        FEEL.gfx.showFps = (e.target as HTMLInputElement).checked;
+        saveGfx();
       });
       body.querySelector('[data-save]')!.addEventListener('click', () => this.g.save(true));
       body.querySelector('[data-debug]')!.addEventListener('click', () => this.g.toggleDebug());

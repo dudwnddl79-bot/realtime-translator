@@ -1,5 +1,5 @@
 /** 타일 종류 (지면 색/발소리 결정) */
-export const T = { Grass: 0, Dirt: 1, Stone: 2, Floor: 3, Wall: 4 } as const;
+export const T = { Grass: 0, Dirt: 1, Stone: 2, Floor: 3, Wall: 4, Water: 5 } as const;
 export type TileId = (typeof T)[keyof typeof T];
 
 export interface P2 {

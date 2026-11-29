@@ -191,6 +191,7 @@ export class AudioEngine {
       : material === 'magic' ? 'mat_magic'
       : material === 'fire' ? 'mat_fire'
       : material === 'lightning' ? 'mat_lightning'
+      : material === 'pierce' ? 'arrow_thunk'
       : 'mat_flesh';
     this.play(impact, { pos, vol: tier === 'basic' ? 0.75 : 1, rate });
     this.play(mat, { pos, vol: tier === 'basic' ? 0.7 : 0.9, rate });

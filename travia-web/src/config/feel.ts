@@ -41,7 +41,44 @@ export const FEEL = {
     reverbSend: 0.16,
     muted: false,
   },
-  camera: { viewHeight: 15, follow: 7, pitchDeg: 38, azimuthDeg: 45, distance: 40 },
+  camera: { viewHeight: 15, follow: 7, pitchDeg: 38, azimuthDeg: 45, distance: 40, minView: 10, maxView: 22 },
+  /** 그래픽 품질: high(그림자 2048·풀 최대) / mid(그림자 1024·풀 절반) / low(그림자·블룸 없음) */
+  gfx: { quality: 'high' as Quality, showFps: false, outline: true },
 };
+
+export type Quality = 'high' | 'mid' | 'low';
+
+const GFX_KEY = 'astera-gfx-v1';
+/** 그래픽 설정 저장 (브라우저 저장소가 막혀 있어도 게임은 정상 동작) */
+export function saveGfx(): void {
+  try {
+    localStorage.setItem(GFX_KEY, JSON.stringify({ quality: FEEL.gfx.quality, showFps: FEEL.gfx.showFps, bloom: FEEL.bloom.enabled }));
+  } catch {
+    /* 무시 */
+  }
+}
+export function loadGfx(): void {
+  try {
+    const raw = localStorage.getItem(GFX_KEY);
+    if (raw) {
+      const v = JSON.parse(raw) as { quality?: Quality; showFps?: boolean; bloom?: boolean };
+      if (v.quality === 'high' || v.quality === 'mid' || v.quality === 'low') FEEL.gfx.quality = v.quality;
+      if (typeof v.showFps === 'boolean') FEEL.gfx.showFps = v.showFps;
+      if (typeof v.bloom === 'boolean') FEEL.bloom.enabled = v.bloom;
+      return;
+    }
+  } catch {
+    /* 무시 */
+  }
+  // 첫 실행: 코어 수가 적거나 모바일이면 중간 품질로 시작
+  const cores = navigator.hardwareConcurrency ?? 8;
+  if (cores <= 4 || /Mobi|Android/i.test(navigator.userAgent)) FEEL.gfx.quality = 'mid';
+}
+
+export function qualityParams(q: Quality): { shadow: number; grass: number; pixelRatio: number; msaa: number; bloom: boolean } {
+  if (q === 'low') return { shadow: 0, grass: 0.2, pixelRatio: 1, msaa: 0, bloom: false };
+  if (q === 'mid') return { shadow: 1024, grass: 0.5, pixelRatio: 1.25, msaa: 2, bloom: true };
+  return { shadow: 2048, grass: 1, pixelRatio: 1.75, msaa: 4, bloom: true };
+}
 
 export type Feel = typeof FEEL;

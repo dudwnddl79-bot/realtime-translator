@@ -10,6 +10,8 @@ import { FEEL } from '../config/feel';
 export interface PlayerData {
   v: 1;
   cls: ClassId;
+  /** 캐릭터 이름 (머리 위 이름표). 이전 저장에는 없을 수 있음 */
+  name?: string;
   level: number;
   exp: number;
   gold: number;
@@ -36,7 +38,7 @@ export interface Stats {
   speed: number;
 }
 
-export function newPlayerData(cls: ClassId): PlayerData {
+export function newPlayerData(cls: ClassId, name?: string): PlayerData {
   const c = CLASSES[cls];
   const inv: (Item | null)[] = new Array(INV_SIZE).fill(null);
   inv[0] = makeItem('potion_hp', 5);
@@ -44,7 +46,7 @@ export function newPlayerData(cls: ClassId): PlayerData {
   const skillLv: Record<string, number> = {};
   for (const s of c.skills) skillLv[s] = 1;
   const d: PlayerData = {
-    v: 1, cls, level: 1, exp: 0, gold: 50, hp: 1, mp: 1, skillLv, spentPoints: 0, inv,
+    v: 1, cls, name: (name ?? '').trim().slice(0, 10) || undefined, level: 1, exp: 0, gold: 50, hp: 1, mp: 1, skillLv, spentPoints: 0, inv,
     equip: { weapon: makeItem(c.starterWeapon), armor: null },
     hotbar: [...c.skills, null, null, null].slice(0, 6),
   };

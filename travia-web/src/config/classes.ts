@@ -41,9 +41,10 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     skills: ['fireball', 'meteor', 'chain_lightning'], starterWeapon: 'staff_0',
   },
   archer: {
-    id: 'archer', name: '궁사', desc: '준비 중 — 다음 단계에서 추가됩니다.',
-    available: false, hp: 100, hpPer: 17, mp: 60, mpPer: 8, atk: 15, atkPer: 3.4, def: 4, defPer: 1,
-    aps: 1.2, range: 8, ranged: true, speed: 4.4, material: 'flesh', skills: [], starterWeapon: 'sword_0',
+    id: 'archer', name: '궁수', desc: '장궁으로 멀리서 꿰뚫는 사냥꾼. 빠른 연사와 넓은 화살 비.',
+    available: true, hp: 100, hpPer: 17, mp: 70, mpPer: 9, atk: 15, atkPer: 3.5, def: 4, defPer: 1.1,
+    aps: 1.25, range: 7.5, ranged: true, speed: 4.5, material: 'pierce',
+    skills: ['piercing_shot', 'arrow_rain', 'multishot'], starterWeapon: 'bow_0',
   },
   cleric: {
     id: 'cleric', name: '성직자', desc: '준비 중 — 다음 단계에서 추가됩니다.',

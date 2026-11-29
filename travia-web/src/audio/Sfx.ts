@@ -10,7 +10,8 @@ export type SfxId =
   | 'meteor_fall' | 'lightning_zap' | 'dash' | 'shockwave' | 'footstep_grass' | 'footstep_stone' | 'coin' | 'pickup'
   | 'levelup' | 'ui_click' | 'ui_open' | 'ui_close' | 'ui_error' | 'ui_buy' | 'player_hurt' | 'slime_cry' | 'slime_die'
   | 'wolf_cry' | 'wolf_die' | 'goblin_cry' | 'goblin_die' | 'golem_cry' | 'golem_die' | 'telegraph' | 'arrow_shot'
-  | 'heal' | 'portal' | 'kill_whump' | 'stun' | 'drop' | 'potion' | 'skill_up';
+  | 'heal' | 'portal' | 'kill_whump' | 'stun' | 'drop' | 'potion' | 'skill_up'
+  | 'bow_draw' | 'bow_release' | 'arrow_thunk' | 'arrow_rain';
 
 type Ctx = BaseAudioContext;
 type Rnd = () => number;
@@ -555,6 +556,53 @@ const DEFS: Record<SfxId, SfxDef> = {
     render: (c, o, v) => {
       tone(c, o, { type: 'triangle', f0: 190 + v * 12, f1: 120, dur: 0.13, peak: 0.32 });
       noise(c, o, { type: 'bandpass', f0: 2500, f1: 900, q: 1, dur: 0.22, a: 0.02, peak: 0.3 });
+    },
+  },
+  bow_draw: {
+    dur: 0.4,
+    render: (c, o, v) => {
+      // 나무 활대가 휘는 삐걱임 + 시위 마찰음
+      const bp = chain(c, o, 'bandpass', 900 + v * 120, 4);
+      const saw = c.createOscillator();
+      saw.type = 'sawtooth';
+      saw.frequency.setValueAtTime(70 + v * 6, 0);
+      saw.frequency.linearRampToValueAtTime(110, 0.35);
+      const g = c.createGain();
+      g.gain.setValueAtTime(0.0001, 0);
+      g.gain.linearRampToValueAtTime(0.35, 0.25);
+      g.gain.exponentialRampToValueAtTime(0.0001, 0.38);
+      saw.connect(g).connect(bp);
+      saw.start(0);
+      saw.stop(0.4);
+      noise(c, o, { type: 'bandpass', f0: 3000, f1: 4500, q: 2, dur: 0.32, a: 0.2, peak: 0.12 });
+    },
+  },
+  bow_release: {
+    dur: 0.4,
+    render: (c, o, v) => {
+      // 시위 튕김 "퉁" + 화살 바람 가르는 소리
+      tone(c, o, { type: 'triangle', f0: 165 + v * 10, f1: 95, sweep: 0.12, dur: 0.2, peak: 0.55 });
+      tone(c, o, { f0: 330 + v * 20, f1: 190, dur: 0.12, peak: 0.2 });
+      noise(c, o, { type: 'bandpass', f0: 1800, f1: 4200, q: 1.2, dur: 0.25, a: 0.01, peak: 0.4 });
+    },
+  },
+  arrow_thunk: {
+    dur: 0.3,
+    render: (c, o, v) => {
+      noise(c, o, { type: 'bandpass', f0: 900 + v * 120, f1: 380, q: 1.3, dur: 0.09, peak: 0.85 });
+      tone(c, o, { f0: 260 + v * 15, f1: 110, dur: 0.1, peak: 0.45 });
+      tone(c, o, { type: 'triangle', f0: 520, dur: 0.15, peak: 0.08 });
+    },
+  },
+  arrow_rain: {
+    dur: 1.5,
+    render: (c, o, v, r) => {
+      // 수십 발이 연달아 내리꽂히는 소리
+      noise(c, o, { type: 'bandpass', f0: 2500, f1: 900, q: 0.8, dur: 1.3, a: 0.15, peak: 0.35 });
+      for (let i = 0; i < 26; i++) {
+        const t = 0.15 + r() * 1.15;
+        noise(c, o, { type: 'bandpass', f0: 700 + r() * 600 + v * 40, q: 1.5, t, dur: 0.05, peak: 0.25 + r() * 0.3 });
+      }
     },
   },
   heal: {

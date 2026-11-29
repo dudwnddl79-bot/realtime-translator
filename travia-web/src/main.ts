@@ -1,5 +1,8 @@
 import './style.css';
 import { Game } from './Game';
+import { loadGfx } from './config/feel';
+
+loadGfx();
 
 function fail(msg: string): void {
   const st = document.getElementById('start');

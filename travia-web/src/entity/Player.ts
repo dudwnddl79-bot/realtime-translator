@@ -65,7 +65,11 @@ export class Player extends Entity {
     readonly data: PlayerData,
     private g: Game,
   ) {
-    super(buildModel(data.cls === 'mage' ? 'mage' : 'warrior'), 0.35);
+    super(buildModel(data.cls === 'mage' ? 'mage' : data.cls === 'archer' ? 'archer' : 'warrior'), 0.35);
+    // 건물/나무에 가려져도 보이는 실루엣 + 금빛 외곽광
+    this.addSilhouette(0x3a7ad8);
+    this.rig.baseRim.setRGB(0.32, 0.28, 0.18);
+    this.rig.rim.copy(this.rig.baseRim);
     this.cls = CLASSES[data.cls];
     this.recalc();
   }
@@ -350,13 +354,16 @@ export class Player extends Entity {
 
   /** 평타 모션 진행 + 타격 프레임 처리 */
   private updateAttack(dt: number, m: Monster | null): void {
-    const swing = this.cls.ranged ? 0.62 : 0.56;
-    const impactAt = this.cls.ranged ? 0.48 : 0.47;
+    const archer = this.cls.id === 'archer';
+    const swing = archer ? 0.6 : this.cls.ranged ? 0.62 : 0.56;
+    // 궁수는 시위를 놓는 순간(애니메이션 0.58~0.64)에 발사
+    const impactAt = archer ? 0.6 : this.cls.ranged ? 0.48 : 0.47;
     if (this.attackP < 0) {
       if (this.attackCd > 0 || !m) return;
       this.attackP = 0;
       this.attackHit = false;
-      if (!this.cls.ranged) this.g.audio.play('swing', { pos: this.pos, vol: 0.7, delay: 0.17 });
+      if (archer) this.g.audio.play('bow_draw', { pos: this.pos, vol: 0.55 });
+      else if (!this.cls.ranged) this.g.audio.play('swing', { pos: this.pos, vol: 0.7, delay: 0.17 });
     }
     this.attackP += dt / swing;
     this.anim.attack = Math.min(1, this.attackP);
@@ -373,6 +380,12 @@ export class Player extends Entity {
 
   private onImpact(m: Monster): void {
     const g = this.g;
+    if (this.cls.id === 'archer') {
+      const from = this.rig.tip.getWorldPosition(tmpV).clone();
+      g.audio.play('bow_release', { pos: this.pos, vol: 0.75 });
+      g.projectiles.playerArrow(from, m, () => g.combat.playerHits(m, { mult: 1, tier: 'basic', material: 'pierce', color: 0xd8ffc0 }));
+      return;
+    }
     if (this.cls.ranged) {
       const from = this.rig.tip.getWorldPosition(tmpV).clone();
       g.audio.play('bolt_cast', { pos: this.pos, vol: 0.6 });
