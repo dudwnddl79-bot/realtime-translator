@@ -6,6 +6,8 @@
 
 ## 실행
 
+**한 파일로 만들기**: `npm run build && python3 scripts/single.py 게임.html` → 만들어진 HTML 하나를 브라우저로 열면 바로 실행됩니다.
+
 ```bash
 cd travia-web
 npm install

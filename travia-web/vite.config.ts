@@ -4,5 +4,6 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   base: './',
   server: { host: true, port: 5173 },
-  build: { target: 'es2022', chunkSizeWarningLimit: 1200 },
+  // 디버그 패널까지 한 파일로 묶어 단일 HTML 배포(scripts/single.py)가 가능하게 함
+  build: { target: 'es2022', chunkSizeWarningLimit: 1200, rollupOptions: { output: { inlineDynamicImports: true } } },
 });

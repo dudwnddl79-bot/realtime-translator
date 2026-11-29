@@ -639,8 +639,20 @@ export class Hud {
       });
       body.querySelector('[data-save]')!.addEventListener('click', () => this.g.save(true));
       body.querySelector('[data-debug]')!.addEventListener('click', () => this.g.toggleDebug());
-      body.querySelector('[data-reset]')!.addEventListener('click', () => {
-        if (confirm('저장된 진행을 지우고 처음부터 시작할까요?')) this.g.resetSave();
+      // confirm() 창이 막힌 환경(웹 임베드 등)이 있어 버튼을 두 번 누르는 방식으로 확인
+      const reset = body.querySelector<HTMLButtonElement>('[data-reset]')!;
+      let armed = false;
+      reset.addEventListener('click', () => {
+        if (armed) {
+          this.g.resetSave();
+          return;
+        }
+        armed = true;
+        reset.textContent = '한 번 더 누르면 초기화';
+        setTimeout(() => {
+          armed = false;
+          reset.textContent = '새로 시작';
+        }, 3000);
       });
     }
   }
